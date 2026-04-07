@@ -1,0 +1,4 @@
+# OpenEnv Environment Configuration
+name: "cyber_soc_env"
+domain: "Cybersecurity SOC Simulator"
+version: "1.0.0"
