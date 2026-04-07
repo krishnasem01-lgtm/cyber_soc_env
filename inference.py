@@ -1,8 +1,10 @@
-#!/usr/bin/env python3
 import asyncio
 import os
 import json
 import textwrap
+import inspect
+import time
+import traceback
 from typing import List, Optional, Dict
 from openai import OpenAI
 
@@ -108,6 +110,7 @@ async def run_episode(client: CyberSocEnv, task_name: str):
     llm_client = OpenAI(base_url=API_BASE_URL, api_key=API_KEY)
     
     try:
+        print(f"[DEBUG] Resetting environment for task: {task_name}", flush=True)
         result = await client.reset()
         done = False
         steps_taken = 0
@@ -145,22 +148,55 @@ async def run_episode(client: CyberSocEnv, task_name: str):
         
     except Exception as e:
         print(f"[DEBUG] Episode failed: {e}", flush=True)
-        import traceback
         traceback.print_exc()
         log_end(success=False, steps=0, score=0.0, rewards=[])
 
 async def main():
-    if IMAGE_NAME:
-        client_factory = lambda: CyberSocEnv.from_docker_image(IMAGE_NAME)
-    else:
-        client_factory = lambda: CyberSocEnv(base_url="http://localhost:8000")
+    try:
+        if IMAGE_NAME:
+            print(f"[DEBUG] Using Docker image: {IMAGE_NAME}", flush=True)
+            client_factory = lambda: CyberSocEnv.from_docker_image(IMAGE_NAME)
+        else:
+            print("[DEBUG] Connecting to localhost:8000", flush=True)
+            client_factory = lambda: CyberSocEnv(base_url="http://localhost:8000")
+            
+        tasks = ["triage_alerts", "contain_lateral", "ransomware_response"]
         
-    tasks = ["triage_alerts", "contain_lateral", "ransomware_response"]
-    
-    # We must run manually for Task-Cycle support or individual sessions
-    async with await client_factory() as client:
-        for t_name in tasks:
-            await run_episode(client, t_name)
+        # Robust client initialization with retry logic
+        factory_res = client_factory()
+        if inspect.isawaitable(factory_res):
+            client_instance = await factory_res
+        else:
+            client_instance = factory_res
+
+        # Connection retry loop for environment startup
+        max_retries = 5
+        retry_delay = 3
+        connected = False
+        
+        for attempt in range(max_retries):
+            try:
+                print(f"[DEBUG] Attempting to connect to environment (Attempt {attempt + 1}/{max_retries})...", flush=True)
+                async with client_instance as client:
+                    connected = True
+                    for t_name in tasks:
+                        await run_episode(client, t_name)
+                    break # Exit loop after successful run
+            except Exception as e:
+                if attempt < max_retries - 1:
+                    print(f"[DEBUG] Connection failed: {e}. Retrying in {retry_delay}s...", flush=True)
+                    await asyncio.sleep(retry_delay)
+                else:
+                    print(f"[ERROR] Max retries reached. Could not connect to environment: {e}", flush=True)
+                    raise
+
+        if not connected:
+            print("[ERROR] Failed to run tasks due to connection issues.", flush=True)
+
+    except Exception as e:
+        print(f"[FATAL] Unhandled exception in main: {e}", flush=True)
+        traceback.print_exc()
+        exit(1)
 
 if __name__ == "__main__":
     asyncio.run(main())

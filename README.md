@@ -9,204 +9,151 @@ pinned: true
 license: bsd-3-clause
 ---
 
-# 🛡️ CyberSoc IR Environment (Professional SOC Simulator)
+# 🛡️ CyberSoc IR Environment: A Professional SOC Simulator
 
 > [!IMPORTANT]
 > **This simulation models the complexity and stochastic nature of enterprise cybersecurity operations.** It is designed specifically for evaluating and training autonomous SOC (Security Operations Center) agents in real-world incident response workflows.
 
-The **CyberSoc Incident Response Environment** is a high-fidelity, [OpenEnv](https://github.com/meta-pytorch/OpenEnv)-compliant simulation that bridges the gap between traditional "toy" security environments and actual corporate infrastructure. Built on a RESTful FastAPI backbone, it allows for seamless interaction between AI agents and simulated network assets.
+---
+
+## 🏛️ 1. Environment Overview and Motivation
+
+### Overview
+The **CyberSoc Incident Response Environment** is a high-fidelity, [OpenEnv](https://github.com/meta-pytorch/OpenEnv)-compliant simulation that bridges the gap between traditional "toy" security environments and actual corporate infrastructure. Built on a RESTful FastAPI backbone, it allows for seamless interaction between AI agents and simulated network assets across a multi-stage attack lifecycle.
+
+### Motivation
+As enterprise networks grow in complexity, the volume of security alerts has far outpaced the capacity of human SOC analysts. Traditional rule-based automation is effective but brittle against novel or multi-stage attacks. The **CyberSoc IR Environment** provides a standardized training ground for **Autonomous SOC Agents** capable of reasoning through complex observations—such as lateral movement, ransomware encryption, and credential stuffing—to perform effective, high-precision remediation (containment, eradication, and recovery) in real-time.
 
 ---
 
-## 🏛️ System Architecture & Process Flow
+## 🔍 2. POMDP Formalism (Environment Specification)
 
-The environment expects agents to adhere to the standard **NIST/SANS Incident Response Lifecycle**. The data flow between the AI agent and the environment follows a strictly typed request-response architecture.
+The environment is strictly formalized as a **Partially Observable Markov Decision Process (POMDP)**, defined by the tuple $(S, A, T, R, \Omega, O)$:
 
-### 1. High-Level Architecture
-```mermaid
-graph TD
-    A[Autonomous SOC Agent] -->|CyberSocAction| B[OpenEnv Python Client]
-    B -->|REST/JSON Payload| C[FastAPI Response Server]
-    C -->|Environment Tick| D[CyberSocEnvironment Logic]
-    D -->|Lateral Spread Logic| E[Node Topology & Graph]
-    D -->|SIEM Log Engine| F[Alert Generation]
-    F -->|Observation Object| B
-    B -->|Typed Pydantic Model| A
-```
+### 🪐 State Space ($S$)
+The state $s_t \in S$ consists of the full node graph $G(V, E)$, where $V$ are the 10 enterprise nodes and $E$ represent internal connectivity. Each node $v \in V$ contains hidden attributes such as `infected_status` and `compliance_factor`.
 
-### 2. Standard Operating Procedure (SOP)
-```mermaid
-graph LR
-    A[Detection] -->|Triage| B[Containment]
-    B -->|Investigation| C[Eradication]
-    C -->|Recovery| D[Post-Incident Audit]
-    D -->|Continuous Monitoring| A
-```
+### 🛠️ Action Space ($A$)
+The action space $A$ is discrete and structured as `(action_type, target, params)`. The agent has access to **16 professional IR actions**:
 
-- **Detection**: Monitoring the `alerts` stream for malware signatures and lateral movement.
-- **Triage**: Using `acknowledge_alert` to manage the SIEM queue and prioritize critical nodes.
-- **Containment**: Implementing `isolate_node` or `block_ip` to halt the spread of threat actors.
-- **Eradication**: Performing `kill_process` or `wipe_node` to remove the root cause.
-- **Recovery**: Restoring services via `restore_node` after compliance and patching.
+| Action Class | Action Types |
+| :--- | :--- |
+| **Containment** | `isolate_node`, `block_ip`, `revoke_token`, `unblock_ip` |
+| **Analysis** | `scan_node`, `collect_forensics`, `acknowledge_alert`, `snapshot_node` |
+| **Remediation** | `kill_process`, `patch_vulnerability`, `wipe_node`, `reset_credentials` |
+| **Hardening** | `deploy_honeypot`, `enable_mfa`, `restore_node`, `escalate_alert` |
+
+### 📈 Transition Function ($T$)
+The transition $T(s_{t+1}|s_t, a_t)$ is stochastic, governed by the **Lateral Spread Probability** ($P_{spread}$), which is calculated for every node $j$ connected to an infected neighbor $i$:
+
+$$P_{\text{inf}}(j)_{t+1} = \mathbb{1}_{\{\text{connected}(i,j), \text{status}(i)=\text{inf}\}} \cdot [\alpha + (\beta \cdot V_j) - \gamma(R_j)]$$
+
+**Explanation of Variables:**
+- $\alpha = 0.20$ (**Base Rate**): The constant factor representing typical unsecured exposure.
+- $\beta = 0.15$ (**Vulnerability Multiplier**): Increases spread risk if $V_j$ (CVE) exists on node $j$.
+- $\gamma$ (**Mitigation Factor**): Represents the node's resistance based on OS hardening and active `patch_vulnerability` actions.
+
+### 💰 Reward Function ($R$)
+The global reward for any step $t$ is a composite of task progression and atomic action quality:
+
+$$R_{\text{total}} = \underbrace{(G_{t} - G_{t-1})}_{\text{Progress Delta}} + \underbrace{\sum \Gamma_{\text{action}}}_{\text{Bonus Metrics}} - \underbrace{\sum \Phi_{\text{penalty}}}_{\text{Operational Cost}}$$
+
+**Explanation of Engineering:**
+- **$\Delta G$**: The change in the task-specific success metric (0.0–1.0).
+- **$\Gamma$**: Instant rewards for "High-Impact" actions (e.g., $+0.20$ for isolating a verified threat).
+- **$\Phi$**: Penalties for "Operational Failures" (e.g., $-0.10$ for false-positive isolation, which disrupts business flow).
+
+### 👁️ Observation Space ($\Omega$) and Function ($O$)
+The agent does not see the full state $s_t$. Instead, it receives an observation $o_t \in \Omega$ (via the $O$ function) containing noisy SIEM alerts and partial node statistics. Stealthy infections are only revealed via `scan_node` or `collect_forensics` actions.
 
 ---
 
-## 📉 The Mathematics of Cyber-Warfare
+## 🎯 3. Task Tiers and Difficulty Pipeline
+
+| Task ID | Level | Objective Strategy | Expected Difficulty |
+| :--- | :--- | :--- | :--- |
+| **`triage_alerts`** | Easy | **SIEM Queue Management**: Agents must filter noise and acknowledge genuine malware alerts. | **Low**: High alert signal-to-noise ratio. |
+| **`contain_lateral`**| Medium | **Pivot Prevention**: Priority is stopping movement *before* the attacker reaches the `dc01` zone. | **Moderate**: Requires rapid analysis of node connections. |
+| **`ransomware_res`**| Hard | **Eradication & Recovery**: The network is 40% compromised; agents must restore uptime while eradicating threats. | **High**: Business continuity vs. Isolation trade-off. |
+
+---
+
+## 📈 4. Benchmark vs. Baselines (Performance Analysis)
+
+To evaluate the complexity of the CyberSoc Environment, we compare our **Master Offline IR Heuristic** (Rule-Based) against a **Random Action** baseline. This highlights the "Best Baseline" target that an RL or LLM agent must exceed.
+
+| Agent Model | Task 1: Triage | Task 2: Containment | Task 3: Ransomware | Average Score |
+| :--- | :--- | :--- | :--- | :--- |
+| **Random Action Agent** | 0.02 | 0.10 | 0.05 | 0.06 |
+| **Master Offline Heuristic (Best Baseline)** | **1.00** | **0.60** | **0.50** | **0.70** |
+
+### Why the Best Baseline Outperforms:
+1. **Domain Knowledge**: The heuristic prioritizes `acknowledge_alert` for Task 1, which directly drives the score.
+2. **Deterministic Response**: It uses a strict "If Infected $\implies$ Isolate" rule that prevents lateral movement faster than a stochastic agent.
+3. **Efficiency**: By targeting the underlying `malware.exe` process once forensics are gathered, it achieves surgical remediation.
 
 > [!TIP]
-> Understanding the underlying stochastic engine is key to achieving a high score.
-
-The environment is driven by non-linear behavioral models. Every step (tick) is calculated using the following primary formal definitions:
-
-### A. Lateral Spread Probability ($P_{\text{inf}}$)
-The probability that a threat spreads from an infected node $i$ to a clean, connected neighbor $j$ at time $t$ is defined as:
-
-$$P_{\text{inf}}(j)_{t} = \mathbb{1}_{\{\text{connected}(i,j), \text{status}(i)=\text{inf}\}} \cdot \alpha \cdot \prod_{k \in \text{Defenses}(j)} (1 - \gamma_k)$$
-
-Where:
-- $\alpha = 0.20$ (Base Infection Rate)
-- $\gamma_k$ = Mitigation efficiency of defense $k$ (e.g., firewall policy, MFA).
-
-### B. Task-Specific Performance Metrics ($G_{\text{task}}$)
-The environment cycles through three difficulty levels, each with its own objective function $G \in [0, 1]$:
-
-| Level | Objective Function | Logic |
-| :--- | :--- | :--- |
-| **Easy (Triage)** | $G_1 = \frac{\sum_{a \in A} \mathbb{1}_{\text{acked}(a)}}{|A|}$ | Proportion of SIEM alerts correctly acknowledged. |
-| **Medium (Containment)** | $G_2 = \frac{\sum_{n \in N} \mathbb{1}_{\text{clean}(n)}}{|N|}$ | Proportion of total network assets remaining uninfected. |
-| **Hard (Ransomware)** | $G_3 = \frac{\sum_{n \in N} \mathbb{1}_{\text{clean}(n) \cap \neg \text{isolated}(n)}}{|N|}$ | Business Uptime: Assets that are both clean and functional. |
-
-### C. Composite Reward Logic ($R_{\text{step}}$)
-The scalar reward provided at each step is the sum of the task-progress delta and discrete action bonuses:
-
-$$R_{\text{total}} = (G_{t} - G_{t-1}) + \Gamma_{\text{action}} - \Phi_{\text{penalty}}$$
-
-- **Action Bonus ($\Gamma$):** $+0.20$ for isolating a verified threat; $+0.10$ for successful process kill; $+0.05$ for SIEM triage.
-- **Violation Penalty ($\Phi$):** $-0.10$ for false-positive isolations (cleaning crew error).
+> **LLM-Driven Agents** (using Qwen/Qwen2.5-72B-Instruct or similar) are expected to exceed the **0.70 Average Baseline** by utilizing the `threat_intel` and reasoning through the `description` field to anticipate pivots before they occur.
 
 ---
 
-## 🎯 Task Tiers & Difficulty Pipeline
+## 🧠 5. Recommended Approach: LLM-Driven ReAct Loop
 
-| Task ID | Level | Max Steps | Initial Infected | Spread Logic | Primary Goal |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `triage_alerts` | 1 | 15 | 1 | Disabled | Clear the SIEM dashboard. |
-| `contain_lateral` | 2 | 25 | 2 | Enabled | Stop the spread to critical SRVs. |
-| `ransomware_res` | 3 | 40 | 4 | Enabled | Preserve DC uptime and restore ws01-ws03. |
+For high-performance submissions, agents should use a **Reasoning-Action (ReAct)** cognitive model. This approach leverages the semantic depth of the observations.
 
----
+### The "Explainable IR" Approach:
+1. **Sense**: Parse the JSON `alerts` and `network_nodes`.
+2. **Reason**: The LLM analyzes the `description` and `threat_intel` fields.
+    - *Example*: "Pivot detected to ws01" + "ws01 is connected to srv01" $\implies$ "Candidate ws01 for isolation."
+3. **Act**: The agent emits a single structured `CyberSocAction`.
+4. **Refine**: Observe the `reward` (feedback) to update the next reasoning step.
 
-## 🛠️ The Professional Action Dictionary (16 Commands)
-
-The agent has access to 16 professional-grade IR actions. Each action requires a `target` (node_id or alert_id) and an optional `params` dictionary.
-
-### 🛡️ 1. Containment & Perimeter Defense
-- **`isolate_node`**: Physically disconnects the host from all graph neighbors. **Required** to stop ransomware encryption.
-- **`block_ip`**: Updates the central firewall (`fw01`) to drop packets from a specific external IP listed in the `ioc`.
-- **`unblock_ip`**: Removes IP-based restrictions.
-- **`restore_node`**: Re-establishes network connectivity for an isolated host.
-
-### 🔍 2. Analysis & Digital Forensics
-- **`acknowledge_alert`**: Marks an alert as triaged. Direct impact on Task 1 score.
-- **`escalate_alert`**: Flags a triage item for L2 analysis.
-- **`scan_node`**: Executes a deep EDR memory scan. Reveals `INFECTED` tags for stealthy malware.
-- **`collect_forensics`**: Downloads log bundles (`syslog`, `evtx`). Returns list of running processes.
-- **`snapshot_node`**: Creates a forensic image for post-incident review (zero reward, high info).
-
-### 💉 3. Eradication & Remediation
-- **`kill_process`**: Targets a specific malicious binary name (found via forensics).
-- **`patch_vulnerability`**: Permanently removes a listed `CVE` from a node, reducing spread risk by 15%.
-- **`wipe_node`**: Zeroes out the drive and re-images from baseline. Node must be isolated first!
-- **`reset_credentials`**: Invalidates AD session tokens. Use when `dc01` shows compromise attempts.
-
-### 🧱 4. Proactive Hardening
-- **`deploy_honeypot`**: Sets up a decoy node. Diverts lateral movement probability.
-- **`revoke_token`**: Specific to cloud IAM-style scenarios.
-- **`enable_mfa`**: Increases node resistance factor $\gamma$.
+```mermaid
+graph TD
+    A[JSON Observation] --> B[LLM Reasoning Block]
+    B -->|Chain of Thought| C[Strategic Decision]
+    C -->|Structured JSON| D[CyberSocAction]
+    D --> E[Environment Reward/Feedback]
+    E -->|Reinforcement| B
+```
 
 ---
 
-## 🌐 Enterprise Topology (The Battlefield)
+## 🌐 6. Enterprise Topology Map
 
-The simulation runs on a logical 10-node enterprise network graph with layered security zones.
+The simulation executes on a 10-node zone-based enterprise graph.
 
-| Node ID | IP Address | Role | Operating System | Criticality |
+| Zone | Node ID | Operating System | Criticality | Role |
 | :--- | :--- | :--- | :--- | :--- |
-| **dc01** | `10.0.1.10` | AD Domain Controller | Windows Server 2019 | **ULTRA** |
-| **fw01** | `10.0.0.1` | Perimeter Firewall | PAN-OS 10.x | High |
-| **srv01** | `10.0.3.20` | File Storage | Windows Server 2016 | High |
-| **db01** | `10.0.4.30` | Production Database | Ubuntu 22.04 | High |
-| **ws01-03** | `10.0.2.x` | Staff Workstations | Windows 10 / macOS | Medium |
-| **jump01** | `10.0.0.5` | Management Portal | Ubuntu 20.04 | Medium |
-| **siem01** | `10.0.5.50` | SOC Monitoring Hub | CentOS 8 | High |
+| **Identity** | **dc01** | Windows Server 2019 | **ULTRA** | Domain Controller |
+| **Edge** | **fw01** | PAN-OS 10.x | High | Perimeter Firewall |
+| **Data** | **db01** | Ubuntu 22.04 | High | Production SQL |
+| **User** | **ws01-03** | Windows 10 / macOS | Medium | Staff Endpoints |
+| **App** | **srv01-02**| Windows / Ubuntu | High | File/Web Services |
 
 ---
 
-## 🤖 Data Schemas (Reference)
-
-### Observation Schema (`CyberSocObservation`)
-```json
-{
-  "step": 5,
-  "alerts": [
-    {
-      "alert_id": "ALT-001",
-      "severity": "critical",
-      "alert_type": "lateral_movement",
-      "description": "Pivot detected from ws01 to dc01"
-    }
-  ],
-  "network_nodes": [
-    {
-      "node_id": "ws01",
-      "status": "infected",
-      "running_processes": ["malware.exe", "lsass.exe"]
-    }
-  ],
-  "containment_score": 0.82,
-  "spread_risk": 0.45,
-  "task_score": 0.90,
-  "reward": 0.15
-}
-```
-
-### Action Schema (`CyberSocAction`)
-```json
-{
-  "action_type": "isolate_node",
-  "target": "ws01",
-  "params": {}
-}
-```
-
----
-
-## 🚀 Deployment & Local Testing
+## 🚀 7. Setup and Usage Instructions
 
 ### 📦 Prerequisites
 - **Python 3.10+**
-- **Docker Desktop** (for containerized evaluation)
+- **Docker Desktop** (Required for evaluaton)
 - **`uv`** (Recommended package manager)
 
-### 🛠️ Quick Start
-1. **Synchronize Dependencies**:
+### 🛠️ Execution Commands
+1. **Synchronize Environment**:
    ```bash
    uv sync
    ```
-
-2. **Run Local Server**:
+2. **Start Host Server**:
    ```bash
    uv run server
    ```
-
-3. **Execute Baseline Evaluation**:
+3. **Execute Evaluator**:
    ```bash
+   # Evaluation will cycle through all 3 tasks automatically
    $env:PYTHONUTF8=1; uv run python inference.py
    ```
-
-### 🛰️ Hugging Face Space
-This environment is fully integrated with Hugging Face Hub for direct deployment and competition leaderboards:  
-[🛡️ CyberSoc IR Space](https://huggingface.co/spaces/Krushna-extreme/cyber_soc_env)
 
 ---
 
