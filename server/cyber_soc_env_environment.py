@@ -108,7 +108,7 @@ class CyberSocEnvironment(Environment):
         self._honeypots: List[str] = []
         self._episode_done = False
         self._rng = random.Random()
-        self.active_score = 0.0
+        self.active_score = 0.01
 
     def reset(self) -> CyberSocObservation:
         self._state = State(episode_id=str(uuid4()), step_count=0)
@@ -142,7 +142,7 @@ class CyberSocEnvironment(Environment):
                 ioc=["malware.exe"]
             ))
             
-        self.active_score = 0.0
+        self.active_score = 0.01
         return self._make_observation(0.0)
 
     def step(self, action: CyberSocAction) -> CyberSocObservation:
@@ -217,22 +217,29 @@ class CyberSocEnvironment(Environment):
             self._nodes[nid].status = NodeStatus.INFECTED
             self._nodes[nid].running_processes.append("malware.exe")
 
+    def _clamp_score(self, score: float) -> float:
+        """Ensure scores are strictly between 0.0 and 1.0 per validator requirements."""
+        return max(0.01, min(0.99, score))
+
     def _grade_task(self):
-        """Deterministic 0.0-1.0 grading progression."""
+        """Deterministic grading progression with 0.01-0.99 clamping."""
         total_nodes = len(self._nodes)
         clean = sum(1 for n in self._nodes.values() if n.status != NodeStatus.INFECTED)
         
         if self.task_level == 1:
             # Triage: fractional alerts acknowledged
             acked = sum(1 for a in self._alerts if a.acknowledged)
-            self.active_score = acked / len(self._alerts) if self._alerts else 1.0
+            raw_score = acked / len(self._alerts) if self._alerts else 1.0
+            self.active_score = self._clamp_score(raw_score)
         elif self.task_level == 2:
             # Containment: proportion of network uninfected
-            self.active_score = clean / total_nodes
+            raw_score = clean / total_nodes
+            self.active_score = self._clamp_score(raw_score)
         elif self.task_level == 3:
             # Ransomware: Proportion clean AND non-isolated (preserving business uptime)
             functional_clean = sum(1 for n in self._nodes.values() if n.status == NodeStatus.CLEAN)
-            self.active_score = functional_clean / total_nodes
+            raw_score = functional_clean / total_nodes
+            self.active_score = self._clamp_score(raw_score)
 
     def _make_observation(self, reward: float) -> CyberSocObservation:
         clean = sum(1 for n in self._nodes.values() if n.status != NodeStatus.INFECTED)

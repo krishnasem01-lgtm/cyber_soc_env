@@ -5,6 +5,7 @@ import textwrap
 import inspect
 import time
 import traceback
+import sys
 from typing import List, Optional, Dict
 from openai import OpenAI
 
@@ -40,20 +41,14 @@ SYSTEM_PROMPT = textwrap.dedent(
     """
 ).strip()
 
-def log_start(task: str, env: str, model: str) -> None:
-    print(f"[START] task={task} env={env} model={model}", flush=True)
+def log_start(task: str) -> None:
+    print(f"[START] task={task}", flush=True)
 
-def log_step(step: int, action: str, reward: float, done: bool, error: Optional[str]) -> None:
-    error_val = error if error else "null"
-    done_val = str(done).lower()
-    print(
-        f"[STEP] step={step} action={action} reward={reward:.2f} done={done_val} error={error_val}",
-        flush=True,
-    )
+def log_step(step: int, reward: float) -> None:
+    print(f"[STEP] step={step} reward={reward:.2f}", flush=True)
 
-def log_end(success: bool, steps: int, score: float, rewards: List[float]) -> None:
-    rewards_str = ",".join(f"{r:.2f}" for r in rewards)
-    print(f"[END] success={str(success).lower()} steps={steps} score={score:.2f} rewards={rewards_str}", flush=True)
+def log_end(task: str, score: float, steps: int) -> None:
+    print(f"[END] task={task} score={score:.2f} steps={steps}", flush=True)
 
 def get_model_action(llm_client: OpenAI, obs: Dict) -> tuple[Dict, Optional[str]]:
     """
@@ -106,7 +101,7 @@ def get_model_action(llm_client: OpenAI, obs: Dict) -> tuple[Dict, Optional[str]
     return action_payload, error_msg
 
 async def run_episode(client: CyberSocEnv, task_name: str):
-    log_start(task=task_name, env="cyber_soc_env", model=MODEL_NAME)
+    log_start(task=task_name)
     llm_client = OpenAI(base_url=API_BASE_URL, api_key=API_KEY)
     
     try:
@@ -141,15 +136,15 @@ async def run_episode(client: CyberSocEnv, task_name: str):
             final_score = result.observation.task_score
             rewards.append(reward)
             
-            log_step(step=steps_taken, action=action_json, reward=reward, done=done, error=error)
+            log_step(step=steps_taken, reward=reward)
             
-        success = final_score >= 0.5
-        log_end(success=success, steps=steps_taken, score=final_score, rewards=rewards)
+        log_end(task=task_name, score=final_score, steps=steps_taken)
         
     except Exception as e:
         print(f"[DEBUG] Episode failed: {e}", flush=True)
-        traceback.print_exc()
-        log_end(success=False, steps=0, score=0.0, rewards=[])
+        traceback.print_exc(file=sys.stdout)
+        sys.stdout.flush()
+        log_end(task=task_name, score=0.0, steps=0)
 
 async def main():
     try:
@@ -195,7 +190,8 @@ async def main():
 
     except Exception as e:
         print(f"[FATAL] Unhandled exception in main: {e}", flush=True)
-        traceback.print_exc()
+        traceback.print_exc(file=sys.stdout)
+        sys.stdout.flush()
         exit(1)
 
 if __name__ == "__main__":
