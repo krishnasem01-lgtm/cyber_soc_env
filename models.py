@@ -1,8 +1,8 @@
-from __future__ import annotations
 import time
 from enum import Enum
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
+from openenv.core.env_server.types import Observation
 
 
 # --- Enums ---
@@ -57,7 +57,7 @@ class Alert(BaseModel):
     ioc: List[str] = Field(default_factory=list)
     acknowledged: bool = False
 
-class CyberSocObservation(BaseModel):
+class CyberSocObservation(Observation):
     step: int
     alerts: List[Alert]
     network_nodes: List[NetworkNode]
@@ -72,6 +72,7 @@ class CyberSocObservation(BaseModel):
     task_score: float = 0.0
     reward: float = 0.0
     done: bool = False
+    metadata: Dict[str, Any] = Field(default_factory=dict)
 
 class CyberSocAction(BaseModel):
     action_type: str

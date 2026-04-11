@@ -110,7 +110,7 @@ class CyberSocEnvironment(Environment):
         self._rng = random.Random()
         self.active_score = 0.01
 
-    def reset(self) -> CyberSocObservation:
+    def reset(self, task_id: str | None = None, **kwargs) -> CyberSocObservation:
         self._state = State(episode_id=str(uuid4()), step_count=0)
         # Cycle Task Level (1, 2, 3)
         self.task_level = (self.task_level % 3) + 1
@@ -258,8 +258,8 @@ class CyberSocEnvironment(Environment):
             spread_risk=0.5 if (total-clean) > 2 else 0.1,
             task_level=self.task_level,
             task_score=self.active_score,
-            reward=reward,
-            done=self._episode_done
+            reward=float(reward),
+            done=bool(self._episode_done)
         )
 
     @property
